@@ -1,0 +1,104 @@
+name: "P3 Incident — Medium"
+description: "Minor feature impact or non-critical degradation. Response within 4 hours."
+title: "[P3] "
+labels: ["incident", "P3-medium"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ## P3 — Medium Severity Incident
+        Use this template for **minor feature impact**, **performance degradation**, or **non-critical errors**.
+        Response SLA: Within 4 hours.
+
+  - type: input
+    id: detected_at
+    attributes:
+      label: "Time Detected (UTC)"
+      description: "When was the incident first detected?"
+      placeholder: "2025-01-15 14:30 UTC"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: detection_method
+    attributes:
+      label: "Detection Method"
+      options:
+        - Health check script
+        - CD pipeline health check
+        - Docker HEALTHCHECK
+        - User report
+        - CloudWatch alarm
+        - Manual observation
+    validations:
+      required: true
+
+  - type: dropdown
+    id: failure_mode
+    attributes:
+      label: "Failure Mode"
+      description: "Select the most relevant failure mode from the runbook."
+      options:
+        - "FM-9: API Rate Limiting (429 Errors)"
+        - "FM-10: JWT Authentication Errors"
+        - "FM-11: DynamoDB Throttling"
+        - "FM-12: Lambda Timeout / Cold Start"
+        - "FM-15: Terraform State Lock Stuck"
+        - Performance degradation
+        - Intermittent errors
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: impact
+    attributes:
+      label: "Impact"
+      description: "Describe the user/business impact."
+      placeholder: |
+        - Who is affected?
+        - What functionality is degraded?
+        - Is there a workaround?
+    validations:
+      required: true
+
+  - type: textarea
+    id: timeline
+    attributes:
+      label: "Timeline of Events"
+      description: "Chronological record of key events."
+      value: |
+        | Time (UTC) | Event |
+        |------------|-------|
+        |            | Incident detected |
+        |            | Investigation started |
+        |            | Resolution applied |
+    validations:
+      required: true
+
+  - type: textarea
+    id: diagnosis
+    attributes:
+      label: "Diagnosis & Root Cause"
+      description: "What was found during investigation?"
+    validations:
+      required: false
+
+  - type: textarea
+    id: resolution
+    attributes:
+      label: "Resolution"
+      description: "What was done to resolve the incident?"
+    validations:
+      required: true
+
+  - type: textarea
+    id: prevention
+    attributes:
+      label: "Prevention & Follow-up Actions"
+      description: "What should be done to prevent this from happening again?"
+      placeholder: |
+        - [ ] Action item 1
+        - [ ] Action item 2
+    validations:
+      required: false

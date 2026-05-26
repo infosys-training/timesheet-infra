@@ -1,0 +1,60 @@
+name: "P4 Incident — Low"
+description: "Cosmetic issue, minor bug, or improvement needed. No immediate user impact."
+title: "[P4] "
+labels: ["incident", "P4-low"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ## P4 — Low Severity Incident
+        Use this template for **cosmetic issues**, **minor bugs**, or **improvement opportunities** discovered during operations.
+        Response SLA: Next business day.
+
+  - type: input
+    id: detected_at
+    attributes:
+      label: "Time Detected (UTC)"
+      description: "When was the issue first noticed?"
+      placeholder: "2025-01-15 14:30 UTC"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: category
+    attributes:
+      label: "Category"
+      options:
+        - Cosmetic / UI issue
+        - Non-critical log error
+        - Configuration improvement
+        - Documentation gap
+        - Monitoring gap
+        - Security hardening
+        - Performance optimization
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: impact
+    attributes:
+      label: "Impact"
+      description: "Describe the impact. Is there a workaround?"
+    validations:
+      required: true
+
+  - type: textarea
+    id: details
+    attributes:
+      label: "Details"
+      description: "Describe the issue and any relevant context."
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposed_fix
+    attributes:
+      label: "Proposed Fix"
+      description: "Suggested resolution or improvement."
+    validations:
+      required: false
