@@ -1,0 +1,110 @@
+name: "P2 Incident — High"
+description: "Major feature degraded or intermittent failures. Requires urgent response."
+title: "[P2] "
+labels: ["incident", "P2-high"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ## P2 — High Severity Incident
+        Use this template when a **major feature is degraded** or **intermittent failures** are occurring.
+        Response SLA: Within 1 hour.
+
+  - type: input
+    id: detected_at
+    attributes:
+      label: "Time Detected (UTC)"
+      description: "When was the incident first detected?"
+      placeholder: "2025-01-15 14:30 UTC"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: detection_method
+    attributes:
+      label: "Detection Method"
+      options:
+        - Health check script
+        - CD pipeline health check
+        - Docker HEALTHCHECK
+        - User report
+        - CloudWatch alarm
+        - Manual observation
+    validations:
+      required: true
+
+  - type: dropdown
+    id: failure_mode
+    attributes:
+      label: "Failure Mode"
+      description: "Select the most relevant failure mode from the runbook."
+      options:
+        - "FM-1: Health Check Failing"
+        - "FM-2: Container Crash / Restart Loop"
+        - "FM-3: SQLite Database Issues"
+        - "FM-6: Out of Memory (OOM)"
+        - "FM-7: ECR Image Pull Failure"
+        - "FM-8: Deployment Failure via SSM"
+        - "FM-10: JWT Authentication Errors"
+        - "FM-11: DynamoDB Throttling"
+        - "FM-12: Lambda Timeout / Cold Start"
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: impact
+    attributes:
+      label: "Impact"
+      description: "Describe the user/business impact."
+      placeholder: |
+        - Who is affected? (all users, specific users, internal only)
+        - What functionality is degraded?
+        - Is there partial data loss or write failures?
+    validations:
+      required: true
+
+  - type: textarea
+    id: timeline
+    attributes:
+      label: "Timeline of Events"
+      description: "Chronological record of key events."
+      value: |
+        | Time (UTC) | Event |
+        |------------|-------|
+        |            | Incident detected |
+        |            | Investigation started |
+        |            | Root cause identified |
+        |            | Fix applied |
+        |            | Service restored |
+    validations:
+      required: true
+
+  - type: textarea
+    id: diagnosis
+    attributes:
+      label: "Diagnosis & Root Cause"
+      description: "What was found during investigation? Include relevant logs and commands."
+      placeholder: "Paste relevant docker logs, AWS CLI output, error messages, etc."
+    validations:
+      required: true
+
+  - type: textarea
+    id: resolution
+    attributes:
+      label: "Resolution"
+      description: "What was done to resolve the incident?"
+      placeholder: "Steps taken to restore service. Reference RUNBOOK.md procedures if applicable."
+    validations:
+      required: true
+
+  - type: textarea
+    id: prevention
+    attributes:
+      label: "Prevention & Follow-up Actions"
+      description: "What should be done to prevent this from happening again?"
+      placeholder: |
+        - [ ] Action item 1
+        - [ ] Action item 2
+    validations:
+      required: false

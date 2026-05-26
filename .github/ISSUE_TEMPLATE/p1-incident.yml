@@ -1,0 +1,109 @@
+name: "P1 Incident — Critical"
+description: "Complete service outage or data loss. Requires immediate response."
+title: "[P1] "
+labels: ["incident", "P1-critical"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ## P1 — Critical Incident
+        Use this template when the application is **completely unavailable** or **data loss has occurred**.
+        Response SLA: Immediate (within 15 minutes).
+
+  - type: input
+    id: detected_at
+    attributes:
+      label: "Time Detected (UTC)"
+      description: "When was the incident first detected?"
+      placeholder: "2025-01-15 14:30 UTC"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: detection_method
+    attributes:
+      label: "Detection Method"
+      options:
+        - Health check script
+        - CD pipeline health check
+        - Docker HEALTHCHECK
+        - User report
+        - CloudWatch alarm
+        - Manual observation
+    validations:
+      required: true
+
+  - type: dropdown
+    id: failure_mode
+    attributes:
+      label: "Failure Mode"
+      description: "Select the most relevant failure mode from the runbook."
+      options:
+        - "FM-1: Health Check Failing"
+        - "FM-2: Container Crash / Restart Loop"
+        - "FM-3: SQLite Database Issues"
+        - "FM-4: Disk Space Exhaustion"
+        - "FM-5: EC2 Instance Unreachable"
+        - "FM-6: Out of Memory (OOM)"
+        - "FM-13: Elastic IP Detached"
+        - "FM-14: Docker Daemon Failure"
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: impact
+    attributes:
+      label: "Impact"
+      description: "Describe the user/business impact."
+      placeholder: |
+        - Who is affected? (all users, specific users, internal only)
+        - What functionality is broken?
+        - Is data loss involved?
+    validations:
+      required: true
+
+  - type: textarea
+    id: timeline
+    attributes:
+      label: "Timeline of Events"
+      description: "Chronological record of key events."
+      value: |
+        | Time (UTC) | Event |
+        |------------|-------|
+        |            | Incident detected |
+        |            | Investigation started |
+        |            | Root cause identified |
+        |            | Fix applied |
+        |            | Service restored |
+    validations:
+      required: true
+
+  - type: textarea
+    id: diagnosis
+    attributes:
+      label: "Diagnosis & Root Cause"
+      description: "What was found during investigation? Include relevant logs and commands."
+      placeholder: "Paste relevant docker logs, dmesg output, AWS CLI output, etc."
+    validations:
+      required: true
+
+  - type: textarea
+    id: resolution
+    attributes:
+      label: "Resolution"
+      description: "What was done to resolve the incident?"
+      placeholder: "Steps taken to restore service. Reference RUNBOOK.md procedures if applicable."
+    validations:
+      required: true
+
+  - type: textarea
+    id: prevention
+    attributes:
+      label: "Prevention & Follow-up Actions"
+      description: "What should be done to prevent this from happening again?"
+      placeholder: |
+        - [ ] Action item 1
+        - [ ] Action item 2
+    validations:
+      required: false
