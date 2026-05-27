@@ -23,183 +23,86 @@ provider "aws" {
 
 data "aws_caller_identity" "current" {}
 
-data "aws_availability_zones" "available" {
-  state = "available"
+# =============================================================================
+# Networking Module
+# =============================================================================
+
+module "networking" {
+  source = "../modules/networking"
+
+  environment                = var.environment
+  project                    = "client-timesheet-app"
+  security_group_name        = "client-timesheet-app-sg"
+  security_group_description = "Security group for Client Timesheet App"
 }
 
-data "aws_ami" "amazon_linux_2023" {
-  most_recent = true
-  owners      = ["amazon"]
+# =============================================================================
+# Compute Module
+# =============================================================================
 
-  filter {
-    name   = "name"
-    values = ["al2023-ami-*-x86_64"]
-  }
+module "compute" {
+  source = "../modules/compute"
 
-  filter {
-    name   = "virtualization-type"
-    values = ["hvm"]
-  }
+  aws_region              = var.aws_region
+  environment             = var.environment
+  project                 = "client-timesheet-app"
+  instance_type           = var.instance_type
+  instance_name           = "client-timesheet-app"
+  iam_role_name           = "client-timesheet-ec2-role"
+  instance_profile_name   = "client-timesheet-ec2-profile"
+  security_group_id       = module.networking.security_group_id
+  subnet_id               = module.networking.subnet_id
+  ecr_repository_url      = var.ecr_repository_url
+  ecr_repository_arn      = var.ecr_repository_arn
+  app_port                = var.app_port
+  user_data_template_path = "${path.module}/user_data.sh"
 }
 
-resource "aws_default_vpc" "default" {
-  tags = {
-    Name = "Default VPC"
-  }
+# =============================================================================
+# Moved Blocks (for zero-diff state migration)
+# =============================================================================
+
+moved {
+  from = aws_default_vpc.default
+  to   = module.networking.aws_default_vpc.default
 }
 
-resource "aws_default_subnet" "default" {
-  availability_zone = data.aws_availability_zones.available.names[0]
-
-  tags = {
-    Name = "Default Subnet"
-  }
+moved {
+  from = aws_default_subnet.default
+  to   = module.networking.aws_default_subnet.default
 }
 
-resource "aws_security_group" "app" {
-  name        = "client-timesheet-app-sg"
-  description = "Security group for Client Timesheet App"
-  vpc_id      = aws_default_vpc.default.id
-
-  # HTTP access for the application
-  ingress {
-    description = "HTTP"
-    from_port   = 80
-    to_port     = 80
-    protocol    = "tcp"
-    cidr_blocks = ["0.0.0.0/0"]
-  }
-
-  # HTTPS access for the application
-  ingress {
-    description = "HTTPS"
-    from_port   = 443
-    to_port     = 443
-    protocol    = "tcp"
-    cidr_blocks = ["0.0.0.0/0"]
-  }
-
-  # No SSH ingress needed - using SSM Session Manager instead
-  # This is more secure as it:
-  # - Doesn't require open ports
-  # - Uses IAM for authentication
-  # - Provides audit logging
-
-  egress {
-    from_port   = 0
-    to_port     = 0
-    protocol    = "-1"
-    cidr_blocks = ["0.0.0.0/0"]
-  }
-
-  tags = {
-    Name        = "client-timesheet-app-sg"
-    Environment = var.environment
-    Project     = "client-timesheet-app"
-  }
+moved {
+  from = aws_security_group.app
+  to   = module.networking.aws_security_group.app
 }
 
-resource "aws_iam_role" "ec2_role" {
-  name = "client-timesheet-ec2-role"
-
-  assume_role_policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [
-      {
-        Action = "sts:AssumeRole"
-        Effect = "Allow"
-        Principal = {
-          Service = "ec2.amazonaws.com"
-        }
-      }
-    ]
-  })
-
-  tags = {
-    Name        = "client-timesheet-ec2-role"
-    Environment = var.environment
-    Project     = "client-timesheet-app"
-  }
+moved {
+  from = aws_iam_role.ec2_role
+  to   = module.compute.aws_iam_role.ec2_role
 }
 
-resource "aws_iam_role_policy" "ecr_policy" {
-  name = "ecr-access-policy"
-  role = aws_iam_role.ec2_role.id
-
-  policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [
-      {
-        Sid    = "ECRGetAuthToken"
-        Effect = "Allow"
-        Action = ["ecr:GetAuthorizationToken"]
-        Resource = "*"
-      },
-      {
-        Sid    = "ECRPullImages"
-        Effect = "Allow"
-        Action = [
-          "ecr:BatchCheckLayerAvailability",
-          "ecr:GetDownloadUrlForLayer",
-          "ecr:BatchGetImage"
-        ]
-        Resource = var.ecr_repository_arn
-      }
-    ]
-  })
+moved {
+  from = aws_iam_role_policy.ecr_policy
+  to   = module.compute.aws_iam_role_policy.ecr_policy
 }
 
-# SSM permissions for Session Manager access (no SSH needed)
-resource "aws_iam_role_policy_attachment" "ssm_managed_instance" {
-  role       = aws_iam_role.ec2_role.name
-  policy_arn = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
+moved {
+  from = aws_iam_role_policy_attachment.ssm_managed_instance
+  to   = module.compute.aws_iam_role_policy_attachment.ssm_managed_instance
 }
 
-resource "aws_iam_instance_profile" "ec2_profile" {
-  name = "client-timesheet-ec2-profile"
-  role = aws_iam_role.ec2_role.name
+moved {
+  from = aws_iam_instance_profile.ec2_profile
+  to   = module.compute.aws_iam_instance_profile.ec2_profile
 }
 
-# SSH key pair removed - using SSM Session Manager instead
-
-resource "aws_instance" "app" {
-  ami                    = data.aws_ami.amazon_linux_2023.id
-  instance_type          = var.instance_type
-  # No SSH key - using SSM Session Manager for access
-  vpc_security_group_ids = [aws_security_group.app.id]
-  subnet_id              = aws_default_subnet.default.id
-  iam_instance_profile   = aws_iam_instance_profile.ec2_profile.name
-
-  root_block_device {
-    volume_size = 20
-    volume_type = "gp3"
-    encrypted   = true
-  }
-
-  user_data = base64encode(templatefile("${path.module}/user_data.sh", {
-    aws_region     = var.aws_region
-    ecr_repository = var.ecr_repository_url
-    app_port       = var.app_port
-  }))
-
-  tags = {
-    Name        = "client-timesheet-app"
-    Environment = var.environment
-    Project     = "client-timesheet-app"
-  }
-
-  lifecycle {
-    create_before_destroy = true
-  }
+moved {
+  from = aws_instance.app
+  to   = module.compute.aws_instance.app
 }
 
-resource "aws_eip" "app" {
-  instance = aws_instance.app.id
-  domain   = "vpc"
-
-  tags = {
-    Name        = "client-timesheet-app-eip"
-    Environment = var.environment
-    Project     = "client-timesheet-app"
-  }
+moved {
+  from = aws_eip.app
+  to   = module.compute.aws_eip.app
 }
