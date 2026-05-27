@@ -10,12 +10,12 @@ output "terraform_lock_table" {
 
 output "ecr_repository_url" {
   description = "ECR repository URL for the application"
-  value       = aws_ecr_repository.app.repository_url
+  value       = module.container_registry.repository_url
 }
 
 output "ecr_repository_name" {
   description = "ECR repository name"
-  value       = aws_ecr_repository.app.name
+  value       = module.container_registry.repository_name
 }
 
 output "aws_account_id" {
