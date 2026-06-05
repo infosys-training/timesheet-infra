@@ -1,0 +1,26 @@
+{
+  "name": "hybrid-identity-passport-ldap",
+  "version": "1.0.0",
+  "description": "Passport.js middleware for hybrid identity: LDAP + SAML + JWT",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js",
+    "dev": "nodemon index.js"
+  },
+  "dependencies": {
+    "express": "^4.18.2",
+    "express-session": "^1.17.3",
+    "passport": "^0.7.0",
+    "passport-ldapauth": "^3.0.1",
+    "passport-saml": "^3.2.4",
+    "passport-jwt": "^4.0.1",
+    "jsonwebtoken": "^9.0.2",
+    "axios": "^1.6.2",
+    "helmet": "^7.1.0",
+    "cors": "^2.8.5",
+    "winston": "^3.11.0"
+  },
+  "devDependencies": {
+    "nodemon": "^3.0.2"
+  }
+}
