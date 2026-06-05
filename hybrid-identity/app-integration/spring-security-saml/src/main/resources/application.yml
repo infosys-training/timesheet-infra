@@ -1,0 +1,125 @@
+###############################################################################
+# Spring Security SAML + LDAP – Hybrid Identity Configuration
+#
+# This config supports three authentication patterns:
+#   1. FEDERATION: SAML SSO with on-prem AD FS
+#   2. HYBRID SYNC: LDAP bind to on-prem AD (via VPN/Direct Connect)
+#   3. TOKEN BRIDGE: SAML assertion → OAuth2 token exchange
+###############################################################################
+
+server:
+  port: 8443
+  ssl:
+    enabled: true
+    key-store: classpath:keystore.p12
+    key-store-password: ${KEYSTORE_PASSWORD}
+    key-store-type: PKCS12
+
+spring:
+  application:
+    name: hybrid-identity-saml
+
+  ##########
+  # SAML2 Login – Federation with on-prem AD FS
+  ##########
+  security:
+    saml2:
+      relyingparty:
+        registration:
+          adfs:
+            # AD FS metadata URL (federation metadata endpoint)
+            assertingparty:
+              metadata-uri: ${ADFS_METADATA_URL:https://adfs.corp.example.com/FederationMetadata/2007-06/FederationMetadata.xml}
+            # SP Entity ID
+            entity-id: ${SAML_ENTITY_ID:urn:hybrid:cloud:app}
+            # ACS endpoint
+            acs:
+              location: "{baseUrl}/login/saml2/sso/{registrationId}"
+              binding: POST
+            # Single Logout
+            singlelogout:
+              url: "{baseUrl}/logout/saml2/slo/{registrationId}"
+              binding: POST
+            # Signing credentials
+            signing:
+              credentials:
+                - private-key-location: classpath:saml/sp-private-key.pem
+                  certificate-location: classpath:saml/sp-certificate.pem
+            # Decryption credentials
+            decryption:
+              credentials:
+                - private-key-location: classpath:saml/sp-private-key.pem
+                  certificate-location: classpath:saml/sp-certificate.pem
+
+    ##########
+    # OAuth2 Resource Server – Validate cloud-issued JWTs
+    ##########
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${OAUTH2_ISSUER_URI:https://login.microsoftonline.com/{tenant-id}/v2.0}
+          audiences: ${OAUTH2_AUDIENCES:api://hybrid-identity}
+
+  ##########
+  # LDAP – Direct on-prem AD authentication (fallback)
+  ##########
+  ldap:
+    urls: ${LDAP_URLS:ldaps://dc1.corp.example.com:636,ldaps://dc2.corp.example.com:636}
+    base: ${LDAP_BASE_DN:DC=corp,DC=example,DC=com}
+    username: ${LDAP_BIND_DN:CN=svc-app,OU=ServiceAccounts,DC=corp,DC=example,DC=com}
+    password: ${LDAP_BIND_PASSWORD}
+    # Connection pool settings
+    pool:
+      enabled: true
+      max-active: 10
+      max-idle: 5
+
+###############################################################################
+# Hybrid Identity – Custom Properties
+###############################################################################
+hybrid:
+  identity:
+    # Token bridge: exchange SAML assertion for OAuth2 token
+    token-bridge:
+      enabled: ${TOKEN_BRIDGE_ENABLED:true}
+      # STS endpoint for token exchange (AWS, Azure, or GCP)
+      sts-endpoint: ${STS_ENDPOINT:https://sts.amazonaws.com}
+      # Role ARN to assume via SAML (AWS)
+      role-arn: ${STS_ROLE_ARN:}
+      # Token cache TTL
+      cache-ttl-seconds: ${TOKEN_CACHE_TTL:3600}
+
+    # LDAP user search configuration
+    ldap:
+      user-search-base: "OU=Users"
+      user-search-filter: "(sAMAccountName={0})"
+      group-search-base: "OU=Groups"
+      group-search-filter: "(member={0})"
+      # Map AD groups to application roles
+      group-role-mappings:
+        "CN=App-Admins,OU=Groups,DC=corp,DC=example,DC=com": ROLE_ADMIN
+        "CN=App-Users,OU=Groups,DC=corp,DC=example,DC=com": ROLE_USER
+        "CN=App-ReadOnly,OU=Groups,DC=corp,DC=example,DC=com": ROLE_VIEWER
+
+    # Session settings
+    session:
+      max-concurrent: 1
+      timeout-minutes: 480
+
+###############################################################################
+# Actuator – Health checks for AD/IdP connectivity
+###############################################################################
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  endpoint:
+    health:
+      show-details: when_authorized
+      probes:
+        enabled: true
+  health:
+    ldap:
+      enabled: true
+    # Custom health indicators registered in code

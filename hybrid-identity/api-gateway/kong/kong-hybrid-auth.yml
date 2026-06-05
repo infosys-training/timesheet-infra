@@ -1,0 +1,223 @@
+###############################################################################
+# Kong API Gateway – Hybrid Identity Plugin Configuration
+#
+# Declarative config (DB-less mode) for hybrid identity:
+#   - JWT plugin validates cloud-issued tokens
+#   - Request Transformer adds identity headers
+#   - Rate limiting protects auth endpoints
+#   - OIDC plugin (Kong Enterprise) for SAML/OIDC federation
+###############################################################################
+
+_format_version: "3.0"
+
+###############################################################################
+# Services
+###############################################################################
+services:
+  # Token Bridge Service
+  - name: token-bridge
+    url: http://token-bridge:3000
+    connect_timeout: 5000
+    read_timeout: 30000
+    write_timeout: 30000
+    retries: 3
+    routes:
+      - name: token-exchange
+        paths:
+          - /auth/token-exchange
+        methods:
+          - POST
+        strip_path: false
+      - name: token-bridge-status
+        paths:
+          - /auth/token-bridge/status
+        methods:
+          - GET
+        strip_path: false
+
+  # Cloud Backend API
+  - name: cloud-backend
+    url: http://app-backend:8080
+    connect_timeout: 5000
+    read_timeout: 60000
+    retries: 2
+    routes:
+      - name: api-routes
+        paths:
+          - /api
+        strip_path: false
+        methods:
+          - GET
+          - POST
+          - PUT
+          - DELETE
+          - PATCH
+
+  # SAML SSO (pass-through)
+  - name: saml-sso
+    url: http://app-backend:8080
+    routes:
+      - name: saml-routes
+        paths:
+          - /auth/saml
+        strip_path: false
+
+  # Health
+  - name: health
+    url: http://app-backend:8080/health
+    routes:
+      - name: health-check
+        paths:
+          - /health
+        methods:
+          - GET
+
+###############################################################################
+# Consumers (on-prem service accounts)
+###############################################################################
+consumers:
+  - username: onprem-service-account
+    custom_id: svc-onprem-001
+    keyauth_credentials:
+      - key: "${ONPREM_API_KEY}"
+
+  - username: monitoring-service
+    custom_id: svc-monitoring
+    keyauth_credentials:
+      - key: "${MONITORING_API_KEY}"
+
+###############################################################################
+# Plugins
+###############################################################################
+plugins:
+  # ─── Global plugins ──────────────────────────────────────────────────
+
+  # CORS
+  - name: cors
+    config:
+      origins:
+        - "https://app.example.com"
+        - "https://admin.example.com"
+      methods:
+        - GET
+        - POST
+        - PUT
+        - DELETE
+        - OPTIONS
+      headers:
+        - Authorization
+        - Content-Type
+        - X-SAML-Assertion
+        - X-Request-Id
+      credentials: true
+      max_age: 3600
+
+  # Request ID
+  - name: correlation-id
+    config:
+      header_name: X-Request-Id
+      generator: uuid#counter
+      echo_downstream: true
+
+  # Logging
+  - name: file-log
+    config:
+      path: /var/log/kong/hybrid-auth.log
+      reopen: true
+
+  # ─── Auth endpoint plugins ───────────────────────────────────────────
+
+  # Rate limit on token exchange
+  - name: rate-limiting
+    service: token-bridge
+    config:
+      minute: 30
+      policy: local
+      fault_tolerant: true
+      hide_client_headers: false
+
+  # mTLS validation for token exchange (requires Kong Enterprise or custom plugin)
+  - name: mtls-auth
+    service: token-bridge
+    config:
+      ca_certificates:
+        - "${ONPREM_CA_CERT_ID}"
+      skip_consumer_lookup: false
+      revocation_check_mode: SKIP
+
+  # ─── API endpoint plugins ────────────────────────────────────────────
+
+  # JWT validation on API routes
+  - name: jwt
+    service: cloud-backend
+    config:
+      uri_param_names:
+        - jwt
+      header_names:
+        - Authorization
+      claims_to_verify:
+        - exp
+      key_claim_name: iss
+      secret_is_base64: false
+      run_on_preflight: true
+
+  # Transform request – inject identity headers for backend
+  - name: request-transformer
+    service: cloud-backend
+    config:
+      add:
+        headers:
+          - "X-Auth-Source:kong-gateway"
+          - "X-Gateway-Timestamp:$(now)"
+      remove:
+        headers:
+          - Cookie
+
+  # Rate limit on API
+  - name: rate-limiting
+    service: cloud-backend
+    config:
+      minute: 600
+      policy: local
+      fault_tolerant: true
+
+  # ─── SAML SSO plugins ────────────────────────────────────────────────
+
+  # Rate limit on SAML
+  - name: rate-limiting
+    service: saml-sso
+    config:
+      minute: 60
+      policy: local
+
+###############################################################################
+# Upstreams with health checks
+###############################################################################
+upstreams:
+  - name: token-bridge-upstream
+    targets:
+      - target: token-bridge:3000
+        weight: 100
+    healthchecks:
+      active:
+        http_path: /health
+        healthy:
+          interval: 10
+          successes: 3
+        unhealthy:
+          interval: 5
+          http_failures: 3
+
+  - name: cloud-backend-upstream
+    targets:
+      - target: app-backend:8080
+        weight: 100
+    healthchecks:
+      active:
+        http_path: /health
+        healthy:
+          interval: 10
+          successes: 3
+        unhealthy:
+          interval: 5
+          http_failures: 3

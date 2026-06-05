@@ -1,0 +1,362 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  AWS AD Connector + SAML Federation – CloudFormation alternative.
+  Provisions AD Connector, SAML IdP, federated IAM roles, and monitoring.
+
+###############################################################################
+# Parameters
+###############################################################################
+Parameters:
+  Prefix:
+    Type: String
+    Default: hybrid
+    Description: Resource name prefix
+
+  ADDomainName:
+    Type: String
+    Description: On-prem Active Directory domain name (e.g. corp.example.com)
+
+  ADConnectorSize:
+    Type: String
+    Default: Small
+    AllowedValues: [Small, Large]
+    Description: AD Connector size
+
+  DNSServerIP1:
+    Type: String
+    Description: IP address of first on-prem DNS server / domain controller
+
+  DNSServerIP2:
+    Type: String
+    Description: IP address of second on-prem DNS server / domain controller
+
+  ADServiceAccount:
+    Type: String
+    Default: svc-adconnector
+    Description: On-prem AD service account username
+
+  ADServiceAccountPassword:
+    Type: String
+    NoEcho: true
+    Description: Password for the AD service account
+
+  VpcCIDR:
+    Type: String
+    Default: "10.200.0.0/16"
+
+  Subnet1CIDR:
+    Type: String
+    Default: "10.200.1.0/24"
+
+  Subnet2CIDR:
+    Type: String
+    Default: "10.200.2.0/24"
+
+  OnPremCIDR:
+    Type: String
+    Default: "10.0.0.0/8"
+    Description: On-premises network CIDR
+
+  SAMLMetadataDocument:
+    Type: String
+    Description: SAML metadata XML document from on-prem IdP
+
+  MaxSessionDuration:
+    Type: Number
+    Default: 28800
+    Description: Maximum session duration for federated roles (seconds)
+
+  AlarmEmail:
+    Type: String
+    Default: ""
+    Description: Email for CloudWatch alarm notifications
+
+###############################################################################
+# Conditions
+###############################################################################
+Conditions:
+  HasAlarmEmail: !Not [!Equals [!Ref AlarmEmail, ""]]
+
+###############################################################################
+# Resources
+###############################################################################
+Resources:
+
+  ##########
+  # VPC
+  ##########
+  VPC:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: !Ref VpcCIDR
+      EnableDnsSupport: true
+      EnableDnsHostnames: true
+      Tags:
+        - Key: Name
+          Value: !Sub "${Prefix}-ad-connector-vpc"
+        - Key: ManagedBy
+          Value: cloudformation
+
+  Subnet1:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref VPC
+      CidrBlock: !Ref Subnet1CIDR
+      AvailabilityZone: !Select [0, !GetAZs ""]
+      Tags:
+        - Key: Name
+          Value: !Sub "${Prefix}-ad-connector-subnet-1"
+
+  Subnet2:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref VPC
+      CidrBlock: !Ref Subnet2CIDR
+      AvailabilityZone: !Select [1, !GetAZs ""]
+      Tags:
+        - Key: Name
+          Value: !Sub "${Prefix}-ad-connector-subnet-2"
+
+  ##########
+  # DHCP Options
+  ##########
+  DHCPOptions:
+    Type: AWS::EC2::DHCPOptions
+    Properties:
+      DomainName: !Ref ADDomainName
+      DomainNameServers:
+        - !Ref DNSServerIP1
+        - !Ref DNSServerIP2
+      Tags:
+        - Key: Name
+          Value: !Sub "${Prefix}-ad-dhcp"
+
+  DHCPAssociation:
+    Type: AWS::EC2::VPCDHCPOptionsAssociation
+    Properties:
+      VpcId: !Ref VPC
+      DhcpOptionsId: !Ref DHCPOptions
+
+  ##########
+  # Security Group
+  ##########
+  ADConnectorSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: AD Connector communication with on-prem AD
+      VpcId: !Ref VPC
+      SecurityGroupEgress:
+        - IpProtocol: tcp
+          FromPort: 389
+          ToPort: 389
+          CidrIp: !Ref OnPremCIDR
+          Description: LDAP
+        - IpProtocol: tcp
+          FromPort: 636
+          ToPort: 636
+          CidrIp: !Ref OnPremCIDR
+          Description: LDAPS
+        - IpProtocol: tcp
+          FromPort: 88
+          ToPort: 88
+          CidrIp: !Ref OnPremCIDR
+          Description: Kerberos
+        - IpProtocol: udp
+          FromPort: 88
+          ToPort: 88
+          CidrIp: !Ref OnPremCIDR
+          Description: Kerberos UDP
+        - IpProtocol: tcp
+          FromPort: 53
+          ToPort: 53
+          CidrIp: !Ref OnPremCIDR
+          Description: DNS
+        - IpProtocol: udp
+          FromPort: 53
+          ToPort: 53
+          CidrIp: !Ref OnPremCIDR
+          Description: DNS UDP
+        - IpProtocol: tcp
+          FromPort: 445
+          ToPort: 445
+          CidrIp: !Ref OnPremCIDR
+          Description: SMB
+      Tags:
+        - Key: Name
+          Value: !Sub "${Prefix}-ad-connector-sg"
+
+  ##########
+  # AD Connector
+  ##########
+  ADConnector:
+    Type: AWS::DirectoryService::MicrosoftAD
+    Properties:
+      Name: !Ref ADDomainName
+      Password: !Ref ADServiceAccountPassword
+      Edition: !Ref ADConnectorSize
+      VpcSettings:
+        VpcId: !Ref VPC
+        SubnetIds:
+          - !Ref Subnet1
+          - !Ref Subnet2
+
+  ##########
+  # SAML Identity Provider
+  ##########
+  SAMLProvider:
+    Type: AWS::IAM::SAMLProvider
+    Properties:
+      Name: !Sub "${Prefix}-onprem-saml-idp"
+      SamlMetadataDocument: !Ref SAMLMetadataDocument
+
+  ##########
+  # Federated IAM Roles
+  ##########
+  FederatedAdminRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "${Prefix}-federated-admin"
+      MaxSessionDuration: !Ref MaxSessionDuration
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !Ref SAMLProvider
+            Action: sts:AssumeRoleWithSAML
+            Condition:
+              StringEquals:
+                "SAML:aud": "https://signin.aws.amazon.com/saml"
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/AdministratorAccess
+      Tags:
+        - Key: FederationRole
+          Value: admin
+
+  FederatedReadOnlyRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "${Prefix}-federated-readonly"
+      MaxSessionDuration: !Ref MaxSessionDuration
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !Ref SAMLProvider
+            Action: sts:AssumeRoleWithSAML
+            Condition:
+              StringEquals:
+                "SAML:aud": "https://signin.aws.amazon.com/saml"
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/ReadOnlyAccess
+      Tags:
+        - Key: FederationRole
+          Value: readonly
+
+  ##########
+  # SNS Topic for Alarms
+  ##########
+  AlarmTopic:
+    Type: AWS::SNS::Topic
+    Condition: HasAlarmEmail
+    Properties:
+      TopicName: !Sub "${Prefix}-hybrid-identity-alarms"
+
+  AlarmSubscription:
+    Type: AWS::SNS::Subscription
+    Condition: HasAlarmEmail
+    Properties:
+      TopicArn: !Ref AlarmTopic
+      Protocol: email
+      Endpoint: !Ref AlarmEmail
+
+  ##########
+  # CloudWatch – AD Connector Health
+  ##########
+  ADConnectorHealthAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "${Prefix}-ad-connector-health"
+      MetricName: DirectoryHealthStatus
+      Namespace: AWS/DirectoryService
+      Statistic: Average
+      Period: 300
+      EvaluationPeriods: 3
+      Threshold: 1
+      ComparisonOperator: LessThanThreshold
+      Dimensions:
+        - Name: DirectoryId
+          Value: !Ref ADConnector
+      AlarmActions:
+        - !If [HasAlarmEmail, !Ref AlarmTopic, !Ref "AWS::NoValue"]
+
+  ##########
+  # VPC Flow Logs
+  ##########
+  FlowLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/vpc/${Prefix}-ad-connector-flow-logs"
+      RetentionInDays: 90
+
+  FlowLogRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "${Prefix}-vpc-flow-logs-role"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: vpc-flow-logs.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: flow-logs
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogGroup
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: "*"
+
+  FlowLog:
+    Type: AWS::EC2::FlowLog
+    Properties:
+      ResourceId: !Ref VPC
+      ResourceType: VPC
+      TrafficType: ALL
+      LogDestinationType: cloud-watch-logs
+      LogGroupName: !Ref FlowLogGroup
+      DeliverLogsPermissionArn: !GetAtt FlowLogRole.Arn
+
+###############################################################################
+# Outputs
+###############################################################################
+Outputs:
+  DirectoryId:
+    Description: AD Connector Directory ID
+    Value: !Ref ADConnector
+
+  SAMLProviderArn:
+    Description: SAML Identity Provider ARN
+    Value: !Ref SAMLProvider
+
+  AdminRoleArn:
+    Description: Federated Admin Role ARN
+    Value: !GetAtt FederatedAdminRole.Arn
+
+  ReadOnlyRoleArn:
+    Description: Federated Read-Only Role ARN
+    Value: !GetAtt FederatedReadOnlyRole.Arn
+
+  VpcId:
+    Description: VPC ID
+    Value: !Ref VPC
+
+  SAMLLoginUrl:
+    Description: AWS SAML SSO Login URL
+    Value: "https://signin.aws.amazon.com/saml"
