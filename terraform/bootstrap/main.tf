@@ -104,9 +104,9 @@ resource "aws_iam_role_policy" "github_actions_ecr" {
     Version = "2012-10-17"
     Statement = [
       {
-        Sid    = "ECRGetAuthToken"
-        Effect = "Allow"
-        Action = ["ecr:GetAuthorizationToken"]
+        Sid      = "ECRGetAuthToken"
+        Effect   = "Allow"
+        Action   = ["ecr:GetAuthorizationToken"]
         Resource = "*"
       },
       {
@@ -121,7 +121,7 @@ resource "aws_iam_role_policy" "github_actions_ecr" {
           "ecr:UploadLayerPart",
           "ecr:CompleteLayerUpload"
         ]
-        Resource = aws_ecr_repository.app.arn
+        Resource = module.container_registry.repository_arn
       }
     ]
   })
@@ -353,40 +353,29 @@ resource "aws_dynamodb_table" "terraform_locks" {
 }
 
 # =============================================================================
-# ECR Repository
+# Container Registry Module - ECR Repository and Lifecycle Policy
 # =============================================================================
 
-resource "aws_ecr_repository" "app" {
-  name                 = "client-timesheet-app"
-  image_tag_mutability = "MUTABLE"
-  force_delete         = var.allow_destroy
+module "container_registry" {
+  source = "../modules/container_registry"
 
-  image_scanning_configuration {
-    scan_on_push = true
-  }
-
-  tags = merge(local.tags, {
-    Name = "Client Timesheet App ECR"
-  })
+  repository_name = "client-timesheet-app"
+  force_delete    = var.allow_destroy
+  scan_on_push    = true
+  max_image_count = 10
+  tags            = local.tags
 }
 
-resource "aws_ecr_lifecycle_policy" "app" {
-  repository = aws_ecr_repository.app.name
+# =============================================================================
+# Moved blocks for state migration (zero-change plan)
+# =============================================================================
 
-  policy = jsonencode({
-    rules = [
-      {
-        rulePriority = 1
-        description  = "Keep last 10 images"
-        selection = {
-          tagStatus     = "any"
-          countType     = "imageCountMoreThan"
-          countNumber   = 10
-        }
-        action = {
-          type = "expire"
-        }
-      }
-    ]
-  })
+moved {
+  from = aws_ecr_repository.app
+  to   = module.container_registry.aws_ecr_repository.app
+}
+
+moved {
+  from = aws_ecr_lifecycle_policy.app
+  to   = module.container_registry.aws_ecr_lifecycle_policy.app
 }
